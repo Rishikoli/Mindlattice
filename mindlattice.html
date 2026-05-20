@@ -1,0 +1,2013 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MindLattice — Cognitive Digital Twin</title>
+<link href="https://fonts.googleapis.com/css2?family=Space+Mono:ital,wght@0,400;0,700;1,400&family=Syne:wght@400;600;700;800&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.0/chart.umd.min.js"></script>
+<style>
+  :root {
+    --bg: #030712;
+    --surface: #0d1117;
+    --panel: #111827;
+    --border: #1f2937;
+    --accent: #00f5d4;
+    --accent2: #f72585;
+    --accent3: #7209b7;
+    --warn: #ff6b35;
+    --text: #e2e8f0;
+    --muted: #4b5563;
+    --good: #10b981;
+    --mid: #f59e0b;
+    --bad: #ef4444;
+    --font-head: 'Syne', sans-serif;
+    --font-mono: 'Space Mono', monospace;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font-mono);
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  /* Noise overlay */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noise'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noise)' opacity='0.04'/%3E%3C/svg%3E");
+    pointer-events: none;
+    z-index: 9999;
+    opacity: 0.4;
+  }
+
+  /* ===== TOP NAV ===== */
+  nav {
+    position: fixed;
+    top: 0; left: 0; right: 0;
+    z-index: 100;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 14px 32px;
+    background: rgba(3,7,18,0.85);
+    backdrop-filter: blur(20px);
+    border-bottom: 1px solid var(--border);
+  }
+
+  .logo {
+    font-family: var(--font-head);
+    font-weight: 800;
+    font-size: 1.25rem;
+    letter-spacing: -0.03em;
+    color: var(--text);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .logo-dot {
+    width: 8px; height: 8px;
+    border-radius: 50%;
+    background: var(--accent);
+    box-shadow: 0 0 12px var(--accent);
+    animation: pulse 2s ease-in-out infinite;
+  }
+
+  @keyframes pulse {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50% { opacity: 0.6; transform: scale(0.8); }
+  }
+
+  .nav-tabs {
+    display: flex;
+    gap: 4px;
+  }
+
+  .nav-tab {
+    padding: 6px 16px;
+    font-family: var(--font-mono);
+    font-size: 0.7rem;
+    background: transparent;
+    color: var(--muted);
+    border: 1px solid transparent;
+    border-radius: 4px;
+    cursor: pointer;
+    transition: all 0.2s;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+  }
+
+  .nav-tab.active {
+    background: rgba(0,245,212,0.08);
+    border-color: rgba(0,245,212,0.3);
+    color: var(--accent);
+  }
+
+  .nav-tab:hover:not(.active) {
+    background: rgba(255,255,255,0.04);
+    border-color: var(--border);
+    color: var(--text);
+  }
+
+  .status-badge {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 0.65rem;
+    color: var(--good);
+    letter-spacing: 0.08em;
+  }
+
+  .status-dot {
+    width: 6px; height: 6px;
+    border-radius: 50%;
+    background: var(--good);
+    animation: pulse 1.5s ease-in-out infinite;
+  }
+
+  /* ===== LAYOUT ===== */
+  .app {
+    padding-top: 64px;
+    min-height: 100vh;
+  }
+
+  .page { display: none; }
+  .page.active { display: block; }
+
+  /* ===== PAGE 1: INPUT ===== */
+  .input-layout {
+    display: grid;
+    grid-template-columns: 1fr 420px;
+    gap: 0;
+    min-height: calc(100vh - 64px);
+  }
+
+  /* 3D Brain Panel */
+  .brain-panel {
+    position: relative;
+    background: var(--surface);
+    border-right: 1px solid var(--border);
+    overflow: hidden;
+  }
+
+  #brain-canvas {
+    width: 100%;
+    height: 100%;
+    display: block;
+  }
+
+  .brain-overlay {
+    position: absolute;
+    top: 0; left: 0; right: 0; bottom: 0;
+    pointer-events: none;
+  }
+
+  .brain-label {
+    position: absolute;
+    font-size: 0.6rem;
+    color: var(--accent);
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    opacity: 0;
+    transition: opacity 0.3s;
+  }
+
+  .brain-panel:hover .brain-label { opacity: 1; }
+
+  .region-tag {
+    position: absolute;
+    background: rgba(0,245,212,0.08);
+    border: 1px solid rgba(0,245,212,0.25);
+    padding: 4px 10px;
+    border-radius: 20px;
+    font-size: 0.6rem;
+    color: var(--accent);
+    letter-spacing: 0.08em;
+    animation: float 3s ease-in-out infinite;
+  }
+
+  @keyframes float {
+    0%, 100% { transform: translateY(0); }
+    50% { transform: translateY(-6px); }
+  }
+
+  .region-tag.r1 { top: 22%; left: 12%; animation-delay: 0s; }
+  .region-tag.r2 { top: 35%; right: 10%; animation-delay: 0.8s; }
+  .region-tag.r3 { bottom: 30%; left: 18%; animation-delay: 1.6s; }
+  .region-tag.r4 { bottom: 22%; right: 15%; animation-delay: 0.4s; }
+
+  .brain-metrics {
+    position: absolute;
+    bottom: 24px;
+    left: 24px;
+    display: flex;
+    gap: 12px;
+  }
+
+  .bm-chip {
+    background: rgba(13,17,23,0.9);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 8px 12px;
+  }
+
+  .bm-label { font-size: 0.55rem; color: var(--muted); letter-spacing: 0.1em; text-transform: uppercase; }
+  .bm-val { font-size: 0.85rem; font-weight: 700; margin-top: 2px; }
+
+  /* fMRI controls overlay */
+  .fmri-controls {
+    position: absolute;
+    top: 16px; right: 16px;
+    background: rgba(13,17,23,0.88);
+    backdrop-filter: blur(16px);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 14px 16px;
+    width: 200px;
+    z-index: 10;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    pointer-events: all;
+  }
+  .fmri-ctrl-title {
+    font-size: 0.55rem;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--accent);
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 8px;
+    font-weight: 700;
+  }
+  .fmri-ctrl-row { display: flex; flex-direction: column; gap: 5px; }
+  .fmri-label { font-size: 0.58rem; color: var(--muted); letter-spacing: 0.08em; text-transform: uppercase; }
+  .fmri-select {
+    background: rgba(17,24,39,0.9);
+    border: 1px solid var(--border);
+    color: var(--text);
+    padding: 5px 8px;
+    border-radius: 5px;
+    font-family: var(--font-mono);
+    font-size: 0.62rem;
+    outline: none;
+    cursor: pointer;
+  }
+  .fmri-select:focus { border-color: var(--accent); }
+  .fmri-range {
+    -webkit-appearance: none;
+    height: 3px;
+    background: var(--border);
+    border-radius: 2px;
+    outline: none;
+    cursor: pointer;
+  }
+  .fmri-range::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 12px; height: 12px;
+    background: var(--accent);
+    border-radius: 50%;
+    box-shadow: 0 0 6px var(--accent);
+  }
+  .fmri-switch { position: relative; display: inline-block; width: 36px; height: 18px; }
+  .fmri-switch input { opacity: 0; width: 0; height: 0; }
+  .fmri-slider {
+    position: absolute; cursor: pointer; inset: 0;
+    background: var(--border); border-radius: 18px; transition: 0.3s;
+  }
+  .fmri-slider:before {
+    position: absolute; content: ''; height: 12px; width: 12px;
+    left: 3px; bottom: 3px; background: white; border-radius: 50%; transition: 0.3s;
+  }
+  .fmri-switch input:checked + .fmri-slider { background: var(--accent); }
+  .fmri-switch input:checked + .fmri-slider:before { transform: translateX(18px); }
+  .brain-state-badge {
+    position: absolute;
+    top: 16px; left: 16px;
+    background: rgba(13,17,23,0.85);
+    backdrop-filter: blur(10px);
+    border: 1px solid rgba(0,245,212,0.25);
+    border-radius: 20px;
+    padding: 5px 14px;
+    font-size: 0.58rem;
+    color: var(--accent);
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    z-index: 10;
+    pointer-events: none;
+    transition: all 0.4s;
+  }
+
+  .scan-line {
+    position: absolute;
+    left: 0; right: 0;
+    height: 2px;
+    background: linear-gradient(90deg, transparent, rgba(0,245,212,0.4), transparent);
+    animation: scan 4s linear infinite;
+    pointer-events: none;
+  }
+
+  @keyframes scan {
+    0% { top: 0%; opacity: 0; }
+    5% { opacity: 1; }
+    95% { opacity: 1; }
+    100% { top: 100%; opacity: 0; }
+  }
+
+  /* Input Form Panel */
+  .form-panel {
+    background: var(--surface);
+    overflow-y: auto;
+    padding: 32px 28px;
+    display: flex;
+    flex-direction: column;
+    gap: 24px;
+  }
+
+  .form-section-title {
+    font-family: var(--font-head);
+    font-size: 0.65rem;
+    font-weight: 600;
+    letter-spacing: 0.15em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-bottom: 12px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .form-section-title::after {
+    content: '';
+    flex: 1;
+    height: 1px;
+    background: var(--border);
+  }
+
+  .form-group { display: flex; flex-direction: column; gap: 6px; }
+
+  label {
+    font-size: 0.65rem;
+    color: var(--muted);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+
+  input[type="text"], input[type="number"], textarea, select {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 10px 12px;
+    color: var(--text);
+    font-family: var(--font-mono);
+    font-size: 0.78rem;
+    outline: none;
+    transition: border-color 0.2s;
+    width: 100%;
+  }
+
+  input:focus, textarea:focus, select:focus {
+    border-color: rgba(0,245,212,0.4);
+    box-shadow: 0 0 0 3px rgba(0,245,212,0.06);
+  }
+
+  textarea { resize: vertical; min-height: 90px; }
+
+  .mmse-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr 1fr;
+    gap: 8px;
+  }
+
+  .mmse-item label { font-size: 0.6rem; }
+
+  .score-indicator {
+    display: flex;
+    gap: 3px;
+    margin-top: 6px;
+  }
+
+  .score-dot {
+    width: 6px; height: 6px;
+    border-radius: 50%;
+    background: var(--border);
+    transition: background 0.2s;
+  }
+
+  .score-dot.filled { background: var(--accent); }
+
+  .upload-zone {
+    border: 1px dashed var(--border);
+    border-radius: 8px;
+    padding: 20px;
+    text-align: center;
+    cursor: pointer;
+    transition: all 0.2s;
+    background: rgba(255,255,255,0.01);
+  }
+
+  .upload-zone:hover {
+    border-color: rgba(0,245,212,0.3);
+    background: rgba(0,245,212,0.03);
+  }
+
+  .upload-icon { font-size: 1.5rem; margin-bottom: 6px; opacity: 0.5; }
+  .upload-text { font-size: 0.65rem; color: var(--muted); }
+
+  .btn-primary {
+    width: 100%;
+    padding: 14px;
+    background: linear-gradient(135deg, rgba(0,245,212,0.15), rgba(114,9,183,0.15));
+    border: 1px solid rgba(0,245,212,0.35);
+    border-radius: 8px;
+    color: var(--accent);
+    font-family: var(--font-head);
+    font-size: 0.8rem;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    cursor: pointer;
+    transition: all 0.25s;
+    position: relative;
+    overflow: hidden;
+  }
+
+  .btn-primary::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(135deg, rgba(0,245,212,0.1), rgba(114,9,183,0.1));
+    opacity: 0;
+    transition: opacity 0.25s;
+  }
+
+  .btn-primary:hover { box-shadow: 0 0 24px rgba(0,245,212,0.2); }
+  .btn-primary:hover::before { opacity: 1; }
+
+  /* ===== PAGE 2: COGNITIVE STATE ===== */
+  .cog-layout {
+    display: grid;
+    grid-template-columns: 260px 1fr 260px;
+    grid-template-rows: auto 1fr;
+    gap: 1px;
+    background: var(--border);
+    min-height: calc(100vh - 64px);
+  }
+
+  .cog-panel {
+    background: var(--surface);
+    padding: 24px;
+  }
+
+  .cog-header {
+    grid-column: 1 / -1;
+    background: var(--surface);
+    padding: 20px 28px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .patient-id {
+    font-family: var(--font-head);
+    font-size: 1.1rem;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+  }
+
+  .risk-badge {
+    padding: 6px 16px;
+    border-radius: 20px;
+    font-size: 0.65rem;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+  }
+
+  .risk-moderate {
+    background: rgba(245,158,11,0.12);
+    border: 1px solid rgba(245,158,11,0.35);
+    color: var(--mid);
+  }
+
+  .risk-high {
+    background: rgba(239,68,68,0.12);
+    border: 1px solid rgba(239,68,68,0.35);
+    color: var(--bad);
+  }
+
+  .biomarker-card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 16px;
+    margin-bottom: 12px;
+    position: relative;
+    overflow: hidden;
+  }
+
+  .biomarker-card::before {
+    content: '';
+    position: absolute;
+    top: 0; left: 0;
+    width: 3px;
+    height: 100%;
+    background: var(--card-accent, var(--accent));
+  }
+
+  .bk-name { font-size: 0.6rem; color: var(--muted); letter-spacing: 0.1em; text-transform: uppercase; margin-bottom: 8px; }
+  .bk-val { font-family: var(--font-head); font-size: 1.6rem; font-weight: 800; line-height: 1; }
+  .bk-unit { font-size: 0.6rem; color: var(--muted); }
+  .bk-trend { font-size: 0.65rem; margin-top: 6px; }
+  .trend-down { color: var(--bad); }
+  .trend-stable { color: var(--good); }
+  .trend-up { color: var(--warn); }
+
+  .mini-bar {
+    height: 3px;
+    background: var(--border);
+    border-radius: 2px;
+    margin-top: 10px;
+    overflow: hidden;
+  }
+
+  .mini-bar-fill {
+    height: 100%;
+    border-radius: 2px;
+    background: var(--card-accent, var(--accent));
+    transition: width 1s ease;
+  }
+
+  .chart-container { position: relative; }
+
+  canvas.chart { width: 100% !important; }
+
+  .rule-card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px;
+    margin-bottom: 10px;
+    font-size: 0.65rem;
+  }
+
+  .rule-title {
+    color: var(--accent2);
+    font-weight: 700;
+    margin-bottom: 8px;
+    font-size: 0.65rem;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+
+  .rule-condition { color: var(--muted); margin-bottom: 4px; }
+  .rule-then { color: var(--text); margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--border); }
+  .rule-active { border-color: rgba(247,37,133,0.3); background: rgba(247,37,133,0.04); }
+
+  .fired-badge {
+    display: inline-block;
+    background: rgba(247,37,133,0.15);
+    color: var(--accent2);
+    border-radius: 3px;
+    padding: 1px 6px;
+    font-size: 0.55rem;
+    margin-left: 6px;
+    letter-spacing: 0.08em;
+  }
+
+  /* ===== PAGE 3: TIMELINE ===== */
+  .timeline-layout {
+    display: grid;
+    grid-template-rows: auto 1fr;
+    min-height: calc(100vh - 64px);
+  }
+
+  .timeline-header {
+    padding: 20px 32px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .timeline-body {
+    display: grid;
+    grid-template-columns: 1fr 320px;
+    gap: 1px;
+    background: var(--border);
+  }
+
+  .timeline-main {
+    background: var(--surface);
+    padding: 32px;
+    overflow-y: auto;
+  }
+
+  .timeline-side {
+    background: var(--surface);
+    padding: 24px;
+    overflow-y: auto;
+  }
+
+  .tl-chart-wrap {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 24px;
+    margin-bottom: 24px;
+    height: 300px;
+    position: relative;
+  }
+
+  /* Timeline events */
+  .tl-events {
+    position: relative;
+    padding-left: 32px;
+  }
+
+  .tl-events::before {
+    content: '';
+    position: absolute;
+    left: 8px; top: 0; bottom: 0;
+    width: 1px;
+    background: linear-gradient(to bottom, var(--accent), var(--accent2), var(--accent3));
+    opacity: 0.3;
+  }
+
+  .tl-event {
+    position: relative;
+    margin-bottom: 20px;
+    opacity: 0;
+    transform: translateX(-10px);
+    animation: slideIn 0.5s forwards;
+  }
+
+  @keyframes slideIn {
+    to { opacity: 1; transform: translateX(0); }
+  }
+
+  .tl-event::before {
+    content: '';
+    position: absolute;
+    left: -28px;
+    top: 6px;
+    width: 10px; height: 10px;
+    border-radius: 50%;
+    border: 2px solid var(--event-color, var(--accent));
+    background: var(--bg);
+    box-shadow: 0 0 8px var(--event-color, var(--accent));
+  }
+
+  .tl-date {
+    font-size: 0.6rem;
+    color: var(--muted);
+    letter-spacing: 0.1em;
+    margin-bottom: 4px;
+  }
+
+  .tl-event-card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 12px 14px;
+    border-left: 3px solid var(--event-color, var(--accent));
+  }
+
+  .tl-event-title {
+    font-family: var(--font-head);
+    font-size: 0.85rem;
+    font-weight: 700;
+    margin-bottom: 4px;
+  }
+
+  .tl-event-desc { font-size: 0.68rem; color: var(--muted); line-height: 1.5; }
+
+  .branch-header {
+    font-family: var(--font-head);
+    font-size: 0.7rem;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin: 24px 0 12px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .branch-header::after { content: ''; flex: 1; height: 1px; background: var(--border); }
+
+  .trajectory-card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 16px;
+    margin-bottom: 12px;
+    cursor: pointer;
+    transition: all 0.2s;
+  }
+
+  .trajectory-card:hover { border-color: rgba(0,245,212,0.3); }
+  .trajectory-card.selected { border-color: var(--accent); background: rgba(0,245,212,0.04); }
+
+  .tj-label {
+    font-family: var(--font-head);
+    font-weight: 700;
+    font-size: 0.8rem;
+    margin-bottom: 4px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .tj-prob {
+    font-size: 0.65rem;
+    font-family: var(--font-mono);
+    padding: 2px 8px;
+    border-radius: 12px;
+    background: rgba(255,255,255,0.05);
+  }
+
+  .tj-desc { font-size: 0.65rem; color: var(--muted); line-height: 1.5; }
+
+  /* ===== PAGE 4: GEMMA ===== */
+  .gemma-layout {
+    display: grid;
+    grid-template-columns: 1fr 380px;
+    min-height: calc(100vh - 64px);
+  }
+
+  .gemma-chat {
+    background: var(--surface);
+    display: flex;
+    flex-direction: column;
+    border-right: 1px solid var(--border);
+  }
+
+  .gemma-messages {
+    flex: 1;
+    overflow-y: auto;
+    padding: 32px;
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+  }
+
+  .msg {
+    display: flex;
+    gap: 12px;
+    opacity: 0;
+    transform: translateY(8px);
+    animation: msgIn 0.4s forwards;
+  }
+
+  @keyframes msgIn {
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  .msg-avatar {
+    width: 32px; height: 32px;
+    border-radius: 8px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 0.75rem;
+    flex-shrink: 0;
+  }
+
+  .msg-avatar.gemma { background: rgba(114,9,183,0.2); border: 1px solid rgba(114,9,183,0.4); color: #a78bfa; }
+  .msg-avatar.user { background: rgba(0,245,212,0.1); border: 1px solid rgba(0,245,212,0.3); color: var(--accent); }
+
+  .msg-body { flex: 1; }
+
+  .msg-name {
+    font-size: 0.6rem;
+    color: var(--muted);
+    letter-spacing: 0.08em;
+    margin-bottom: 6px;
+    text-transform: uppercase;
+  }
+
+  .msg-text {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 0 10px 10px 10px;
+    padding: 12px 16px;
+    font-size: 0.73rem;
+    line-height: 1.7;
+    color: var(--text);
+  }
+
+  .msg.user .msg-text {
+    background: rgba(0,245,212,0.06);
+    border-color: rgba(0,245,212,0.2);
+    border-radius: 10px 0 10px 10px;
+  }
+
+  .msg.user { flex-direction: row-reverse; }
+  .msg.user .msg-name { text-align: right; }
+
+  .highlight-term {
+    color: var(--accent);
+    font-weight: 700;
+  }
+
+  .gemma-input-wrap {
+    padding: 20px 32px;
+    border-top: 1px solid var(--border);
+    display: flex;
+    gap: 10px;
+  }
+
+  .gemma-input {
+    flex: 1;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 10px 14px;
+    color: var(--text);
+    font-family: var(--font-mono);
+    font-size: 0.75rem;
+    outline: none;
+    transition: border-color 0.2s;
+  }
+
+  .gemma-input:focus { border-color: rgba(114,9,183,0.5); }
+
+  .btn-send {
+    padding: 10px 20px;
+    background: rgba(114,9,183,0.2);
+    border: 1px solid rgba(114,9,183,0.4);
+    border-radius: 8px;
+    color: #a78bfa;
+    font-family: var(--font-mono);
+    font-size: 0.7rem;
+    cursor: pointer;
+    transition: all 0.2s;
+  }
+
+  .btn-send:hover { background: rgba(114,9,183,0.35); box-shadow: 0 0 16px rgba(114,9,183,0.2); }
+
+  .gemma-info {
+    background: var(--surface);
+    padding: 24px;
+    overflow-y: auto;
+  }
+
+  .model-card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 20px;
+    margin-bottom: 16px;
+  }
+
+  .model-name {
+    font-family: var(--font-head);
+    font-size: 1rem;
+    font-weight: 800;
+    margin-bottom: 4px;
+    background: linear-gradient(90deg, #a78bfa, var(--accent));
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    background-clip: text;
+  }
+
+  .model-desc { font-size: 0.65rem; color: var(--muted); line-height: 1.6; }
+
+  .stat-row {
+    display: flex;
+    justify-content: space-between;
+    padding: 8px 0;
+    border-bottom: 1px solid var(--border);
+    font-size: 0.65rem;
+  }
+
+  .stat-row:last-child { border-bottom: none; }
+  .stat-key { color: var(--muted); }
+  .stat-val { color: var(--text); font-weight: 700; }
+
+  .prompt-chip {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 8px 12px;
+    font-size: 0.65rem;
+    color: var(--muted);
+    cursor: pointer;
+    transition: all 0.2s;
+    margin-bottom: 6px;
+    display: block;
+    width: 100%;
+    text-align: left;
+  }
+
+  .prompt-chip:hover {
+    border-color: rgba(114,9,183,0.4);
+    color: var(--text);
+    background: rgba(114,9,183,0.06);
+  }
+
+  /* Section labels */
+  .section-label {
+    font-size: 0.6rem;
+    color: var(--muted);
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    margin-bottom: 12px;
+    padding-bottom: 8px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .scrollbar-thin::-webkit-scrollbar { width: 4px; }
+  .scrollbar-thin::-webkit-scrollbar-track { background: transparent; }
+  .scrollbar-thin::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+
+  /* ===== RESPONSIVE ===== */
+  @media (max-width: 900px) {
+    .input-layout { grid-template-columns: 1fr; }
+    .brain-panel { height: 40vh; }
+    .cog-layout { grid-template-columns: 1fr; }
+    .timeline-body { grid-template-columns: 1fr; }
+    .gemma-layout { grid-template-columns: 1fr; }
+    .timeline-side { display: none; }
+  }
+
+  /* Loading animation for processing */
+  .processing-overlay {
+    display: none;
+    position: fixed;
+    inset: 0;
+    background: rgba(3,7,18,0.9);
+    z-index: 500;
+    align-items: center;
+    justify-content: center;
+    flex-direction: column;
+    gap: 20px;
+  }
+
+  .processing-overlay.show { display: flex; }
+
+  .processing-spinner {
+    width: 60px; height: 60px;
+    border: 2px solid var(--border);
+    border-top-color: var(--accent);
+    border-radius: 50%;
+    animation: spin 0.8s linear infinite;
+  }
+
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .processing-text {
+    font-family: var(--font-head);
+    font-size: 0.9rem;
+    font-weight: 700;
+    color: var(--accent);
+    letter-spacing: 0.1em;
+  }
+
+  .processing-sub { font-size: 0.65rem; color: var(--muted); letter-spacing: 0.08em; }
+
+  /* Confidence band labels */
+  .conf-legend {
+    display: flex;
+    gap: 16px;
+    margin-top: 12px;
+    justify-content: center;
+  }
+
+  .conf-item { display: flex; align-items: center; gap: 6px; font-size: 0.6rem; color: var(--muted); }
+  .conf-swatch { width: 20px; height: 3px; border-radius: 2px; }
+</style>
+</head>
+<body>
+
+<!-- Processing Overlay -->
+<div class="processing-overlay" id="processingOverlay">
+  <div class="processing-spinner"></div>
+  <div class="processing-text">INITIALIZING DIGITAL TWIN</div>
+  <div class="processing-sub">Extracting cognitive biomarkers...</div>
+</div>
+
+<!-- Navigation -->
+<nav>
+  <div class="logo">
+    <div class="logo-dot"></div>
+    MindLattice
+  </div>
+  <div class="nav-tabs">
+    <button class="nav-tab active" onclick="showPage('input', this)">01 / Input</button>
+    <button class="nav-tab" onclick="showPage('cognitive', this)">02 / Cognitive State</button>
+    <button class="nav-tab" onclick="showPage('timeline', this)">03 / Timeline</button>
+    <button class="nav-tab" onclick="showPage('gemma', this)">04 / Gemma</button>
+  </div>
+  <div class="status-badge">
+    <div class="status-dot"></div>
+    TWIN ACTIVE · PT-0042
+  </div>
+</nav>
+
+<div class="app">
+
+  <!-- ===== PAGE 1: INPUT ===== -->
+  <div class="page active" id="page-input">
+    <div class="input-layout">
+      <!-- 3D Brain -->
+      <div class="brain-panel" id="brain-container">
+        <canvas id="brain-canvas"></canvas>
+        <div class="brain-overlay">
+          <div class="scan-line"></div>
+          <!-- Active region labels — updated by JS -->
+          <div class="region-tag r1" id="rtag-frontal">PREFRONTAL CORTEX</div>
+          <div class="region-tag r2" id="rtag-temporal">TEMPORAL LOBE</div>
+          <div class="region-tag r3" id="rtag-hippocampus">HIPPOCAMPUS</div>
+          <div class="region-tag r4" id="rtag-occipital">OCCIPITAL CTX</div>
+        </div>
+
+        <!-- fMRI Controls — top right -->
+        <div class="fmri-controls">
+          <div class="fmri-ctrl-title">fMRI NETWORK DYNAMICS</div>
+          <div class="fmri-ctrl-row">
+            <label class="fmri-label">Cognitive State</label>
+            <select id="stateSelect" class="fmri-select" onchange="onStateChange(this.value)">
+              <option value="resting">Resting State (DMN)</option>
+              <option value="language" selected>Language Processing</option>
+              <option value="visual">Visual Attention</option>
+              <option value="math">Mathematical Reasoning</option>
+              <option value="emotion">Emotional Response</option>
+              <option value="mci">MCI Pattern (PT-0042)</option>
+            </select>
+          </div>
+          <div class="fmri-ctrl-row">
+            <label class="fmri-label">Connectivity — <span id="connLabel" style="color:var(--accent)">Low</span></label>
+            <input type="range" id="connSlider" min="0" max="100" value="20" class="fmri-range" oninput="onConnChange(this.value)" />
+          </div>
+          <div class="fmri-ctrl-row" style="flex-direction:row;align-items:center;justify-content:space-between;">
+            <label class="fmri-label">Time-Series Pulse</label>
+            <label class="fmri-switch">
+              <input type="checkbox" id="pulseToggle" checked />
+              <span class="fmri-slider"></span>
+            </label>
+          </div>
+          <div class="fmri-ctrl-row" style="flex-direction:row;align-items:center;justify-content:space-between;">
+            <label class="fmri-label">Auto-Rotate</label>
+            <label class="fmri-switch">
+              <input type="checkbox" id="autoRotateToggle" checked onchange="onAutoRotate(this.checked)" />
+              <span class="fmri-slider"></span>
+            </label>
+          </div>
+        </div>
+
+        <!-- Active state badge -->
+        <div class="brain-state-badge" id="stateBadge">RESTING STATE · DMN</div>
+
+        <div class="brain-metrics">
+          <div class="bm-chip">
+            <div class="bm-label">Hippocampal Vol.</div>
+            <div class="bm-val" style="color:var(--mid)">-8.3<span class="bm-unit">%</span></div>
+          </div>
+          <div class="bm-chip">
+            <div class="bm-label">Active Nodes</div>
+            <div class="bm-val" id="activeNodeCount" style="color:var(--accent)">—<span class="bm-unit"></span></div>
+          </div>
+          <div class="bm-chip">
+            <div class="bm-label">Network Density</div>
+            <div class="bm-val" id="networkDensity" style="color:var(--warn)">Low<span class="bm-unit"></span></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Form -->
+      <div class="form-panel scrollbar-thin">
+        <div>
+          <div class="form-section-title">Patient Profile</div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:10px;">
+            <div class="form-group">
+              <label>Patient ID</label>
+              <input type="text" value="PT-0042" />
+            </div>
+            <div class="form-group">
+              <label>Age</label>
+              <input type="number" value="68" />
+            </div>
+          </div>
+          <div class="form-group">
+            <label>Diagnosis Stage</label>
+            <select>
+              <option>MCI — Mild Cognitive Impairment</option>
+              <option>Early Alzheimer's</option>
+              <option>Moderate AD</option>
+              <option>Healthy Control</option>
+            </select>
+          </div>
+        </div>
+
+        <div>
+          <div class="form-section-title">MMSE Longitudinal Scores</div>
+          <div class="mmse-row">
+            <div class="mmse-item form-group">
+              <label>T₀ (baseline)</label>
+              <input type="number" value="26" min="0" max="30" id="mmse0" oninput="updateScores()" />
+            </div>
+            <div class="mmse-item form-group">
+              <label>T₁ (+6 mo)</label>
+              <input type="number" value="23" min="0" max="30" id="mmse1" oninput="updateScores()" />
+            </div>
+            <div class="mmse-item form-group">
+              <label>T₂ (+12 mo)</label>
+              <input type="number" value="20" min="0" max="30" id="mmse2" oninput="updateScores()" />
+            </div>
+          </div>
+          <div class="score-indicator" id="scoreIndicator"></div>
+        </div>
+
+        <div>
+          <div class="form-section-title">Speech Transcript</div>
+          <div class="form-group">
+            <label>Cognitive Interview Transcript</label>
+            <textarea id="speechInput">Today I... I went to the, uh... the place where you buy things. The market. I remember I needed... bread, yes bread. But when I got there I forgot what else. My daughter called... or was it yesterday? The words sometimes take longer to come.</textarea>
+          </div>
+        </div>
+
+        <div>
+          <div class="form-section-title">MRI Metadata</div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+            <div class="form-group">
+              <label>Hippocampal Volume Δ</label>
+              <input type="text" value="-8.3%" />
+            </div>
+            <div class="form-group">
+              <label>Cortical Thinning</label>
+              <input type="text" value="Mild bilateral" />
+            </div>
+            <div class="form-group">
+              <label>White Matter</label>
+              <input type="text" value="FA = 0.72" />
+            </div>
+            <div class="form-group">
+              <label>Amyloid Load</label>
+              <input type="text" value="Moderate (Centiloid 42)" />
+            </div>
+          </div>
+        </div>
+
+        <div>
+          <div class="form-section-title">Supplementary Files</div>
+          <div class="upload-zone" onclick="this.style.borderColor='rgba(0,245,212,0.5)'">
+            <div class="upload-icon">🎙</div>
+            <div class="upload-text">Drop audio transcript / speech recording</div>
+          </div>
+        </div>
+
+        <button class="btn-primary" onclick="runSimulation()">⟶ Initialize Cognitive Digital Twin</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== PAGE 2: COGNITIVE STATE ===== -->
+  <div class="page" id="page-cognitive">
+    <div class="cog-layout">
+      <div class="cog-header">
+        <div>
+          <div class="patient-id">Patient PT-0042 · Cognitive State Dashboard</div>
+          <div style="font-size:0.65rem;color:var(--muted);margin-top:3px;">Last updated: T+12mo · Simulation active</div>
+        </div>
+        <div style="display:flex;gap:10px;align-items:center;">
+          <div class="risk-badge risk-moderate">MODERATE RISK</div>
+          <div style="font-size:0.65rem;color:var(--muted);">Δ Stage probability: 38%</div>
+        </div>
+      </div>
+
+      <!-- Left: Biomarkers -->
+      <div class="cog-panel scrollbar-thin">
+        <div class="section-label">Cognitive Biomarkers</div>
+
+        <div class="biomarker-card" style="--card-accent: var(--mid)">
+          <div class="bk-name">Memory Stability Score</div>
+          <div class="bk-val" style="color:var(--mid)">58 <span class="bk-unit">/ 100</span></div>
+          <div class="bk-trend trend-down">↓ −8 pts from T₀</div>
+          <div class="mini-bar"><div class="mini-bar-fill" style="width:58%;background:var(--mid)"></div></div>
+        </div>
+
+        <div class="biomarker-card" style="--card-accent: var(--warn)">
+          <div class="bk-name">Language Stability Score</div>
+          <div class="bk-val" style="color:var(--warn)">64 <span class="bk-unit">/ 100</span></div>
+          <div class="bk-trend trend-down">↓ −12 pts from T₀</div>
+          <div class="mini-bar"><div class="mini-bar-fill" style="width:64%;background:var(--warn)"></div></div>
+        </div>
+
+        <div class="biomarker-card" style="--card-accent: var(--bad)">
+          <div class="bk-name">Semantic Drift Index</div>
+          <div class="bk-val" style="color:var(--bad)">3.2 <span class="bk-unit">σ</span></div>
+          <div class="bk-trend trend-up">↑ Elevated drift detected</div>
+          <div class="mini-bar"><div class="mini-bar-fill" style="width:72%;background:var(--bad)"></div></div>
+        </div>
+
+        <div class="biomarker-card" style="--card-accent: var(--good)">
+          <div class="bk-name">Executive Function</div>
+          <div class="bk-val" style="color:var(--good)">71 <span class="bk-unit">/ 100</span></div>
+          <div class="bk-trend trend-stable">→ Relatively stable</div>
+          <div class="mini-bar"><div class="mini-bar-fill" style="width:71%;background:var(--good)"></div></div>
+        </div>
+
+        <div class="biomarker-card" style="--card-accent: var(--accent)">
+          <div class="bk-name">Pause Frequency</div>
+          <div class="bk-val" style="color:var(--accent)">4.7 <span class="bk-unit">/min</span></div>
+          <div class="bk-trend trend-up">↑ +2.1 from baseline</div>
+          <div class="mini-bar"><div class="mini-bar-fill" style="width:60%;"></div></div>
+        </div>
+
+        <div class="biomarker-card" style="--card-accent: var(--accent2)">
+          <div class="bk-name">Lexical Diversity (TTR)</div>
+          <div class="bk-val" style="color:var(--accent2)">0.41 <span class="bk-unit">TTR</span></div>
+          <div class="bk-trend trend-down">↓ Low diversity detected</div>
+          <div class="mini-bar"><div class="mini-bar-fill" style="width:41%;background:var(--accent2)"></div></div>
+        </div>
+      </div>
+
+      <!-- Center: Charts -->
+      <div class="cog-panel scrollbar-thin" style="padding:20px">
+        <div class="section-label">Longitudinal Progression</div>
+        <div class="tl-chart-wrap" style="height:260px">
+          <canvas id="mmseChart" class="chart"></canvas>
+        </div>
+
+        <div class="section-label" style="margin-top:16px">Biomarker Radar</div>
+        <div class="tl-chart-wrap" style="height:280px">
+          <canvas id="radarChart" class="chart"></canvas>
+        </div>
+      </div>
+
+      <!-- Right: Rules -->
+      <div class="cog-panel scrollbar-thin">
+        <div class="section-label">Neuro-Symbolic Rule Engine</div>
+
+        <div class="rule-card rule-active">
+          <div class="rule-title">Rule 001 <span class="fired-badge">FIRED</span></div>
+          <div class="rule-condition">IF semantic_drift ↑ AND pause_frequency ↑ AND memory_recall ↓</div>
+          <div class="rule-then">→ Episodic memory instability risk: <strong style="color:var(--bad)">HIGH</strong></div>
+        </div>
+
+        <div class="rule-card rule-active">
+          <div class="rule-title">Rule 002 <span class="fired-badge">FIRED</span></div>
+          <div class="rule-condition">IF lexical_diversity &lt; 0.45 AND sentence_complexity ↓</div>
+          <div class="rule-then">→ Language network degradation: <strong style="color:var(--mid)">MODERATE</strong></div>
+        </div>
+
+        <div class="rule-card">
+          <div class="rule-title">Rule 003</div>
+          <div class="rule-condition">IF executive_function_decline ↑↑ AND language_coherence ↓</div>
+          <div class="rule-then">→ Accelerated cognitive transition probability ↑</div>
+        </div>
+
+        <div class="rule-card">
+          <div class="rule-title">Rule 004</div>
+          <div class="rule-condition">IF hippocampal_volume_delta &lt; -12% AND amyloid &gt; Centiloid 55</div>
+          <div class="rule-then">→ Rapid neurodegeneration pathway: ALERT</div>
+        </div>
+
+        <div class="rule-card">
+          <div class="rule-title">Rule 005</div>
+          <div class="rule-condition">IF memory_score STABLE AND intervention = TRUE</div>
+          <div class="rule-then">→ Protective stabilization pathway active</div>
+        </div>
+
+        <div style="margin-top:16px;padding:12px;background:rgba(247,37,133,0.06);border:1px solid rgba(247,37,133,0.2);border-radius:8px;">
+          <div style="font-size:0.6rem;color:var(--accent2);font-weight:700;letter-spacing:0.08em;text-transform:uppercase;margin-bottom:6px;">Active Rules Summary</div>
+          <div style="font-size:0.65rem;color:var(--muted);line-height:1.6;">2 of 5 rules fired. Episodic memory instability and language network degradation are concurrent risk signals.</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== PAGE 3: TIMELINE ===== -->
+  <div class="page" id="page-timeline">
+    <div class="timeline-layout">
+      <div class="timeline-header">
+        <div>
+          <div style="font-family:var(--font-head);font-size:1.1rem;font-weight:800;letter-spacing:-0.02em;">Cognitive Trajectory Timeline</div>
+          <div style="font-size:0.65rem;color:var(--muted);margin-top:2px;">PT-0042 · 24-month simulation with branching outcomes</div>
+        </div>
+        <div style="display:flex;gap:8px;">
+          <div class="conf-legend">
+            <div class="conf-item"><div class="conf-swatch" style="background:var(--good)"></div>Slow Decline</div>
+            <div class="conf-item"><div class="conf-swatch" style="background:var(--mid)"></div>Moderate</div>
+            <div class="conf-item"><div class="conf-swatch" style="background:var(--bad)"></div>Accelerated</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="timeline-body">
+        <div class="timeline-main scrollbar-thin">
+          <!-- Main chart -->
+          <div class="tl-chart-wrap" style="height:320px;margin-bottom:32px;">
+            <canvas id="trajectoryChart" class="chart"></canvas>
+          </div>
+
+          <!-- Event stream -->
+          <div class="section-label">Clinical Event Stream</div>
+          <div class="tl-events">
+            <div class="tl-event" style="--event-color:var(--accent);animation-delay:0.1s">
+              <div class="tl-date">2025 Q1 — BASELINE</div>
+              <div class="tl-event-card">
+                <div class="tl-event-title">Initial Assessment</div>
+                <div class="tl-event-desc">MMSE: 26 · Mild semantic instability detected in speech pattern. Hippocampal volume −2.1% from age-matched norms.</div>
+              </div>
+            </div>
+
+            <div class="tl-event" style="--event-color:var(--mid);animation-delay:0.25s">
+              <div class="tl-date">2025 Q3 — T+6 MONTHS</div>
+              <div class="tl-event-card">
+                <div class="tl-event-title">Memory Retention Decline</div>
+                <div class="tl-event-desc">MMSE: 23 · Pause frequency increased 2.1×. Lexical diversity dropped below 0.45 threshold. Rule 002 triggered.</div>
+              </div>
+            </div>
+
+            <div class="tl-event" style="--event-color:var(--warn);animation-delay:0.4s">
+              <div class="tl-date">2026 Q1 — T+12 MONTHS</div>
+              <div class="tl-event-card">
+                <div class="tl-event-title">Episodic Memory Instability</div>
+                <div class="tl-event-desc">MMSE: 20 · Semantic drift index reached 3.2σ. Concurrent activation of Rules 001 & 002. Trajectory branching initiated.</div>
+              </div>
+            </div>
+
+            <div class="branch-header">Simulated Future Trajectories</div>
+
+            <div class="tl-event" style="--event-color:var(--good);animation-delay:0.55s">
+              <div class="tl-date">2026 Q3 — T+18 MONTHS (TRAJ. A)</div>
+              <div class="tl-event-card" style="border-left-color:var(--good)">
+                <div class="tl-event-title" style="color:var(--good)">Trajectory A · Slow Decline</div>
+                <div class="tl-event-desc">Projected MMSE: 17–19. Cognitive reserve mechanisms partially compensating. Intervention eligibility window open.</div>
+              </div>
+            </div>
+
+            <div class="tl-event" style="--event-color:var(--mid);animation-delay:0.7s">
+              <div class="tl-date">2026 Q3 — T+18 MONTHS (TRAJ. B)</div>
+              <div class="tl-event-card" style="border-left-color:var(--mid)">
+                <div class="tl-event-title" style="color:var(--mid)">Trajectory B · Moderate Decline</div>
+                <div class="tl-event-desc">Projected MMSE: 14–17. Accelerated hippocampal atrophy. Language network degradation becomes clinically significant.</div>
+              </div>
+            </div>
+
+            <div class="tl-event" style="--event-color:var(--bad);animation-delay:0.85s">
+              <div class="tl-date">2027 Q1 — T+24 MONTHS (TRAJ. C)</div>
+              <div class="tl-event-card" style="border-left-color:var(--bad)">
+                <div class="tl-event-title" style="color:var(--bad)">Trajectory C · Accelerated Decline</div>
+                <div class="tl-event-desc">Projected MMSE: &lt;14. Rule 003 fully active. Executive dysfunction compounding language coherence collapse. High-risk state.</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="timeline-side scrollbar-thin">
+          <div class="section-label">Trajectory Selector</div>
+
+          <div class="trajectory-card selected" onclick="selectTrajectory(this, 'A')">
+            <div class="tj-label">Trajectory A <span class="tj-prob" style="color:var(--good)">P=0.31</span></div>
+            <div class="tj-desc">Slow decline with possible stabilization. Intervention window optimal at T+12.</div>
+          </div>
+
+          <div class="trajectory-card" onclick="selectTrajectory(this, 'B')">
+            <div class="tj-label">Trajectory B <span class="tj-prob" style="color:var(--mid)">P=0.45</span></div>
+            <div class="tj-desc">Moderate accelerated decline following current biomarker trajectory.</div>
+          </div>
+
+          <div class="trajectory-card" onclick="selectTrajectory(this, 'C')">
+            <div class="tj-label">Trajectory C <span class="tj-prob" style="color:var(--bad)">P=0.24</span></div>
+            <div class="tj-desc">Rapid neurodegeneration. High-risk state by T+24 months.</div>
+          </div>
+
+          <div style="margin-top:24px;">
+            <div class="section-label">Intervention Simulation</div>
+            <div class="rule-card" style="margin-bottom:8px">
+              <div class="rule-title">Cognitive Training</div>
+              <div class="rule-condition" style="margin-top:4px">Reduces decline rate by ~18% in Traj. A model</div>
+            </div>
+            <div class="rule-card" style="margin-bottom:8px">
+              <div class="rule-title">Cholinesterase Inhibitors</div>
+              <div class="rule-condition" style="margin-top:4px">Delays Traj. B progression by estimated 6–8 months</div>
+            </div>
+            <div class="rule-card">
+              <div class="rule-title">Lifestyle + Sleep Optimization</div>
+              <div class="rule-condition" style="margin-top:4px">Protective effect: shifts Traj. C → B in 22% of simulations</div>
+            </div>
+          </div>
+
+          <div style="margin-top:24px;padding:14px;background:var(--panel);border:1px solid var(--border);border-radius:8px;">
+            <div style="font-size:0.6rem;color:var(--muted);letter-spacing:0.08em;text-transform:uppercase;margin-bottom:8px;">Simulation Confidence</div>
+            <div class="stat-row"><span class="stat-key">Model Type</span><span class="stat-val">Temporal Scoring</span></div>
+            <div class="stat-row"><span class="stat-key">Simulations Run</span><span class="stat-val">10,000</span></div>
+            <div class="stat-row"><span class="stat-key">CI Band</span><span class="stat-val">95%</span></div>
+            <div class="stat-row"><span class="stat-key">Horizon</span><span class="stat-val">24 months</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== PAGE 4: GEMMA ===== -->
+  <div class="page" id="page-gemma">
+    <div class="gemma-layout">
+      <div class="gemma-chat">
+        <div class="gemma-messages scrollbar-thin" id="gemmaMessages">
+          <div class="msg" style="animation-delay:0.1s">
+            <div class="msg-avatar gemma">G3</div>
+            <div class="msg-body">
+              <div class="msg-name">Gemma 3 12B · Local Reasoning Engine</div>
+              <div class="msg-text">MindLattice cognitive digital twin initialized for <span class="highlight-term">Patient PT-0042</span>. I have processed the multimodal input data and am ready to provide longitudinal reasoning and trajectory explanation. What would you like to explore?</div>
+            </div>
+          </div>
+
+          <div class="msg" style="animation-delay:0.3s">
+            <div class="msg-avatar gemma">G3</div>
+            <div class="msg-body">
+              <div class="msg-name">Gemma 3 12B · Auto-Analysis</div>
+              <div class="msg-text">
+                The simulated trajectory indicates <span class="highlight-term">progressive episodic memory degradation</span> associated with increasing semantic retrieval instability and declining language coherence over the observed 12-month window.<br><br>
+                Key signals: pause frequency elevation of <span class="highlight-term">2.1×</span> baseline, lexical diversity collapse below the 0.45 threshold, and concurrent MMSE decline of 6 points. The neuro-symbolic rule engine has activated <span class="highlight-term">Rules 001 and 002</span> simultaneously, indicating compound risk pathway engagement.<br><br>
+                Trajectory B (P=0.45) currently represents the most probable future state without intervention.
+              </div>
+            </div>
+          </div>
+
+          <div class="msg user" style="animation-delay:0.5s">
+            <div class="msg-avatar user">DR</div>
+            <div class="msg-body">
+              <div class="msg-name">Clinician</div>
+              <div class="msg-text">What does the semantic drift of 3.2σ indicate about hippocampal function?</div>
+            </div>
+          </div>
+
+          <div class="msg" style="animation-delay:0.7s">
+            <div class="msg-avatar gemma">G3</div>
+            <div class="msg-body">
+              <div class="msg-name">Gemma 3 12B · Reasoning</div>
+              <div class="msg-text">
+                A <span class="highlight-term">semantic drift index of 3.2σ</span> is clinically meaningful in this simulation context. It suggests that the patient's verbal output is increasingly diverging from semantically coherent topic anchoring — a pattern consistent with compromised hippocampal-entorhinal pathway function.<br><br>
+                The hippocampus plays a critical role in <span class="highlight-term">contextual memory binding</span>: the ability to associate concepts, places, and temporal sequences into coherent episodic narratives. When this binding mechanism degrades, speech patterns exhibit the hallmarks we observe here — topic drift, pronoun-noun dissociation, and increased hedge word frequency.<br><br>
+                Corroborating evidence: MRI metadata shows <span class="highlight-term">−8.3% hippocampal volume</span> with mild bilateral cortical thinning, consistent with a progressive neurodegeneration pathway rather than reversible causes like depression or medication effects.
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="gemma-input-wrap">
+          <input class="gemma-input" id="gemmaInput" placeholder="Ask Gemma about the cognitive trajectory, biomarkers, or trajectory reasoning..." onkeydown="if(event.key==='Enter')sendGemma()" />
+          <button class="btn-send" onclick="sendGemma()">SEND →</button>
+        </div>
+      </div>
+
+      <div class="gemma-info scrollbar-thin">
+        <div class="model-card">
+          <div class="model-name">Gemma 3 12B</div>
+          <div class="model-desc" style="margin-top:6px;">Local reasoning engine. Running explanation-only mode. Not performing clinical diagnosis — providing interpretable cognitive trajectory reasoning.</div>
+        </div>
+
+        <div style="padding:0 4px;margin-bottom:20px;">
+          <div class="stat-row"><span class="stat-key">Mode</span><span class="stat-val">Local Inference</span></div>
+          <div class="stat-row"><span class="stat-key">Context</span><span class="stat-val">PT-0042 full record</span></div>
+          <div class="stat-row"><span class="stat-key">Temperature</span><span class="stat-val">0.3 (analytical)</span></div>
+          <div class="stat-row"><span class="stat-key">Role</span><span class="stat-val">Explainability only</span></div>
+        </div>
+
+        <div class="section-label">Quick Prompts</div>
+        <button class="prompt-chip" onclick="injectPrompt('Explain why Trajectory B is the most probable outcome for this patient.')">Explain Trajectory B probability →</button>
+        <button class="prompt-chip" onclick="injectPrompt('What intervention would most likely shift this patient toward Trajectory A?')">Intervention for Trajectory A →</button>
+        <button class="prompt-chip" onclick="injectPrompt('Summarize the speech biomarker findings in plain language for a family caregiver.')">Summarize for caregiver →</button>
+        <button class="prompt-chip" onclick="injectPrompt('Which rule engine signals are most predictive of accelerated decline?')">Most predictive rule signals →</button>
+        <button class="prompt-chip" onclick="injectPrompt('Compare this patient trajectory to typical MCI progression patterns.')">Compare to typical MCI →</button>
+
+        <div style="margin-top:24px;padding:14px;background:rgba(239,68,68,0.04);border:1px solid rgba(239,68,68,0.15);border-radius:8px;">
+          <div style="font-size:0.6rem;color:var(--bad);letter-spacing:0.08em;text-transform:uppercase;margin-bottom:6px;">⚠ Research Prototype</div>
+          <div style="font-size:0.62rem;color:var(--muted);line-height:1.6;">This is a simulation framework for research purposes only. Gemma outputs are NOT clinical diagnoses and must not be used for medical decision-making.</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+// ===== PAGE NAVIGATION =====
+function showPage(id, tab) {
+  document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+  document.querySelectorAll('.nav-tab').forEach(t => t.classList.remove('active'));
+  document.getElementById('page-' + id).classList.add('active');
+  tab.classList.add('active');
+
+  if (id === 'cognitive') initCogCharts();
+  if (id === 'timeline') initTimelineChart();
+}
+
+// ===== SCORE INDICATOR =====
+function updateScores() {
+  const ind = document.getElementById('scoreIndicator');
+  const val = parseInt(document.getElementById('mmse2').value) || 20;
+  ind.innerHTML = '';
+  for (let i = 0; i < 30; i++) {
+    const d = document.createElement('div');
+    d.className = 'score-dot' + (i < val ? ' filled' : '');
+    ind.appendChild(d);
+  }
+}
+updateScores();
+
+// ===== fMRI NETWORK DYNAMICS BRAIN =====
+(function() {
+  const canvas = document.getElementById('brain-canvas');
+  const container = document.getElementById('brain-container');
+
+  // Renderer
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  renderer.setClearColor(0x000000, 0);
+
+  // Scene & Camera
+  const scene = new THREE.Scene();
+  scene.fog = new THREE.FogExp2(0x030712, 0.04);
+  const camera = new THREE.PerspectiveCamera(55, 1, 0.1, 200);
+  camera.position.set(0, 2, 10);
+
+  function resize() {
+    const w = container.clientWidth;
+    const h = container.clientHeight;
+    renderer.setSize(w, h);
+    camera.aspect = w / h;
+    camera.updateProjectionMatrix();
+  }
+  resize();
+  window.addEventListener('resize', resize);
+
+  // OrbitControls
+  const controls = new THREE.OrbitControls(camera, canvas);
+  controls.enableDamping = true;
+  controls.dampingFactor = 0.06;
+  controls.autoRotate = true;
+  controls.autoRotateSpeed = 0.6;
+  controls.enablePan = false;
+  controls.minDistance = 5;
+  controls.maxDistance = 20;
+
+  // Lights
+  scene.add(new THREE.AmbientLight(0xffffff, 0.15));
+  const dLight1 = new THREE.DirectionalLight(0x00f5d4, 0.8);
+  dLight1.position.set(3, 4, 3);
+  scene.add(dLight1);
+  const dLight2 = new THREE.DirectionalLight(0xf72585, 0.4);
+  dLight2.position.set(-3, -2, -2);
+  scene.add(dLight2);
+
+  // ===== BRAIN POINT CLOUD =====
+  const particleCount = 7000;
+  const positions = new Float32Array(particleCount * 3);
+  const colors    = new Float32Array(particleCount * 3);
+  const sizes     = new Float32Array(particleCount);
+  const regions   = new Int8Array(particleCount); // 0=Frontal 1=Parietal 2=Occipital 3=Temporal 4=Subcortical
+
+  const baseCol  = new THREE.Color(0x0d1f30);
+  const accentCol = new THREE.Color(0x00f5d4);
+  const hotCol    = new THREE.Color(0xf72585);
+  const midCol    = new THREE.Color(0xf59e0b);
+
+  for (let i = 0; i < particleCount; i++) {
+    // Rejection-sample inside brain ellipsoid for dense realistic fill
+    let x, y, z, inside = false;
+    let tries = 0;
+    while (!inside && tries < 30) {
+      x = (Math.random() * 2 - 1) * 4;
+      y = (Math.random() * 2 - 1) * 3.2;
+      z = (Math.random() * 2 - 1) * 4.8;
+      // Brain ellipsoid + slight sulcal noise
+      const noise = 0.12 * Math.sin(x * 2.5) * Math.cos(y * 2) * Math.sin(z * 1.8);
+      inside = (x/4)**2 + (y/3.2)**2 + (z/4.8)**2 < (0.85 + noise);
+      tries++;
+    }
+    if (!inside) { x = 0; y = 0; z = 0; }
+
+    positions[i*3]   = x;
+    positions[i*3+1] = y;
+    positions[i*3+2] = z;
+
+    // Region assignment
+    const r = Math.sqrt(x*x + y*y + z*z);
+    let reg = 4;
+    if (r < 1.6)       reg = 4; // subcortical
+    else if (z > 1.5)  reg = 0; // frontal
+    else if (z < -1.5) reg = 2; // occipital
+    else if (y > 1.0)  reg = 1; // parietal
+    else if (Math.abs(x) > 2.0) reg = 3; // temporal
+    regions[i] = reg;
+
+    baseCol.toArray(colors, i * 3);
+    sizes[i] = 0.04 + Math.random() * 0.04;
+  }
+
+  // Custom shader for per-point size + color + soft circles
+  const pointMaterial = new THREE.ShaderMaterial({
+    uniforms: { time: { value: 0.0 } },
+    vertexShader: `
+      attribute float size;
+      attribute vec3 customColor;
+      varying vec3 vColor;
+      uniform float time;
+      void main() {
+        vColor = customColor;
+        vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+        gl_PointSize = size * (350.0 / -mvPos.z);
+        gl_Position = projectionMatrix * mvPos;
+      }
+    `,
+    fragmentShader: `
+      varying vec3 vColor;
+      void main() {
+        vec2 uv = gl_PointCoord - 0.5;
+        float d = length(uv);
+        if (d > 0.5) discard;
+        float alpha = smoothstep(0.5, 0.05, d) * 0.9;
+        gl_FragColor = vec4(vColor, alpha);
+      }
+    `,
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position',    new THREE.BufferAttribute(positions, 3));
+  geo.setAttribute('customColor', new THREE.BufferAttribute(colors, 3));
+  geo.setAttribute('size',        new THREE.BufferAttribute(sizes, 1));
+
+  const brainCloud = new THREE.Points(geo, pointMaterial);
+  scene.add(brainCloud);
+
+  // ===== CONNECTIVITY LINES =====
+  const MAX_LINES = 2000;
+  const lineGeo = new THREE.BufferGeometry();
+  const linePos = new Float32Array(MAX_LINES * 6);
+  lineGeo.setAttribute('position', new THREE.BufferAttribute(linePos, 3));
+  const lineMat = new THREE.LineBasicMaterial({
+    color: 0x00f5d4, transparent: true, opacity: 0.0,
+    blending: THREE.AdditiveBlending,
+  });
+  scene.add(new THREE.LineSegments(lineGeo, lineMat));
+
+  // ===== COGNITIVE STATE DATA =====
+  // Activation weights per region: [Frontal, Parietal, Occipital, Temporal, Subcortical]
+  const states = {
+    resting:  { w: [0.08, 0.18, 0.08, 0.08, 0.08], label: 'RESTING STATE · DMN', color: 0x00f5d4 },
+    language: { w: [0.85, 0.20, 0.08, 0.92, 0.15], label: "LANGUAGE PROCESSING · BROCA'S+WERNICKE'S", color: 0x10b981 },
+    visual:   { w: [0.10, 0.45, 0.95, 0.18, 0.10], label: 'VISUAL ATTENTION · V1/V5 + PARIETAL', color: 0xa78bfa },
+    math:     { w: [0.78, 0.85, 0.18, 0.12, 0.10], label: 'MATHEMATICAL REASONING · PFC + INTRAPARIETAL', color: 0xf59e0b },
+    emotion:  { w: [0.62, 0.10, 0.08, 0.32, 0.95], label: 'EMOTIONAL RESPONSE · AMYGDALA + PREFRONTAL', color: 0xf72585 },
+    mci:      { w: [0.30, 0.20, 0.18, 0.28, 0.35], label: 'MCI PATTERN · PT-0042 · DEGRADED NETWORK', color: 0xff6b35 },
+  };
+
+  let targetWeights = [...states.resting.w];
+  let currentWeights = [...states.resting.w];
+  let connIntensity = 0.20;
+
+  // ===== UI CALLBACKS =====
+  window.onStateChange = function(val) {
+    const s = states[val];
+    targetWeights = [...s.w];
+    document.getElementById('stateBadge').textContent = s.label;
+    // Tint connectivity lines
+    lineMat.color.setHex(s.color);
+    accentCol.setHex(s.color);
+  };
+
+  window.onConnChange = function(val) {
+    connIntensity = parseInt(val) / 100;
+    const lbl = document.getElementById('connLabel');
+    if (val < 33) lbl.textContent = 'Low';
+    else if (val < 66) lbl.textContent = 'Medium';
+    else lbl.textContent = 'High';
+    document.getElementById('networkDensity').firstChild.textContent =
+      val < 33 ? 'Low' : val < 66 ? 'Medium' : 'High';
+  };
+
+  window.onAutoRotate = function(v) { controls.autoRotate = v; };
+
+  // ===== ANIMATION =====
+  const clock = new THREE.Clock();
+  let activeNodeCount = 0;
+
+  function animate() {
+    requestAnimationFrame(animate);
+    const time = clock.getElapsedTime();
+    clock.getDelta(); // consume
+
+    controls.update();
+
+    // Smooth interpolation toward target activation
+    for (let r = 0; r < 5; r++) {
+      currentWeights[r] += (targetWeights[r] - currentWeights[r]) * 0.04;
+    }
+
+    const isPulsing = document.getElementById('pulseToggle').checked;
+    const colAttr  = geo.attributes.customColor;
+    const sizeAttr = geo.attributes.size;
+    const posAttr  = geo.attributes.position;
+
+    const activeNodes = [];
+
+    for (let i = 0; i < particleCount; i++) {
+      const reg = regions[i];
+      let act = currentWeights[reg];
+
+      if (isPulsing) {
+        const phase = time * 2.2 + reg * 1.1 + (i % 7) * 0.3;
+        act = Math.max(0, act + act * Math.sin(phase) * 0.22);
+      }
+
+      // Color ramp: dim → accentCol → hotCol
+      const c = baseCol.clone();
+      if (act > 0.65) {
+        c.lerpColors(accentCol, hotCol, (act - 0.65) / 0.35);
+      } else if (act > 0.08) {
+        c.lerpColors(baseCol, accentCol, (act - 0.08) / 0.57);
+      }
+      c.toArray(colAttr.array, i * 3);
+      sizeAttr.array[i] = 0.04 + act * 0.18;
+
+      if (act > 0.45 && Math.random() > 0.93) {
+        activeNodes.push({ x: posAttr.getX(i), y: posAttr.getY(i), z: posAttr.getZ(i), act });
+      }
+    }
+
+    colAttr.needsUpdate  = true;
+    sizeAttr.needsUpdate = true;
+
+    // Update connectivity lines
+    lineMat.opacity = connIntensity * 0.45;
+    let li = 0;
+    if (connIntensity > 0.01 && activeNodes.length > 3) {
+      const count = Math.min(MAX_LINES, Math.floor(activeNodes.length * connIntensity * 2.5));
+      for (let k = 0; k < count; k++) {
+        const n1 = activeNodes[Math.floor(Math.random() * activeNodes.length)];
+        const n2 = activeNodes[Math.floor(Math.random() * activeNodes.length)];
+        linePos[li++] = n1.x; linePos[li++] = n1.y; linePos[li++] = n1.z;
+        linePos[li++] = n2.x; linePos[li++] = n2.y; linePos[li++] = n2.z;
+      }
+    }
+    for (let k = li; k < MAX_LINES * 6; k++) linePos[k] = 0;
+    lineGeo.attributes.position.needsUpdate = true;
+
+    // Update live stats every 20 frames
+    activeNodeCount++;
+    if (activeNodeCount % 20 === 0) {
+      document.getElementById('activeNodeCount').childNodes[0].textContent =
+        activeNodes.length.toString();
+    }
+
+    renderer.render(scene, camera);
+  }
+  animate();
+})();
+
+// ===== CHARTS =====
+let chartsInit = {};
+
+function initCogCharts() {
+  if (chartsInit.cog) return;
+  chartsInit.cog = true;
+
+  const gridColor = 'rgba(31,41,55,0.8)';
+  const textColor = '#4b5563';
+
+  // MMSE Trend
+  new Chart(document.getElementById('mmseChart'), {
+    type: 'line',
+    data: {
+      labels: ['Baseline', 'T+3mo', 'T+6mo', 'T+9mo', 'T+12mo'],
+      datasets: [{
+        label: 'MMSE Score',
+        data: [26, 25, 23, 21, 20],
+        borderColor: '#00f5d4',
+        backgroundColor: 'rgba(0,245,212,0.07)',
+        fill: true,
+        tension: 0.4,
+        borderWidth: 2,
+        pointBackgroundColor: '#00f5d4',
+        pointRadius: 4,
+      }, {
+        label: 'Age-Normal Expected',
+        data: [26, 26, 25.5, 25, 25],
+        borderColor: '#1f2937',
+        borderDash: [5, 5],
+        fill: false,
+        tension: 0.4,
+        borderWidth: 1.5,
+        pointRadius: 0,
+      }]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      plugins: { legend: { labels: { color: textColor, font: { family: 'Space Mono', size: 10 }, boxWidth: 12 } } },
+      scales: {
+        x: { grid: { color: gridColor }, ticks: { color: textColor, font: { family: 'Space Mono', size: 10 } } },
+        y: { min: 15, max: 30, grid: { color: gridColor }, ticks: { color: textColor, font: { family: 'Space Mono', size: 10 } } }
+      }
+    }
+  });
+
+  // Radar
+  new Chart(document.getElementById('radarChart'), {
+    type: 'radar',
+    data: {
+      labels: ['Memory', 'Language', 'Executive Fn', 'Attention', 'Visuospatial', 'Orientation'],
+      datasets: [{
+        label: 'T+12mo',
+        data: [58, 64, 71, 62, 74, 68],
+        borderColor: '#00f5d4',
+        backgroundColor: 'rgba(0,245,212,0.1)',
+        borderWidth: 2,
+        pointBackgroundColor: '#00f5d4',
+      }, {
+        label: 'Baseline',
+        data: [74, 80, 82, 76, 80, 85],
+        borderColor: '#1f2937',
+        backgroundColor: 'rgba(31,41,55,0.1)',
+        borderWidth: 1.5,
+        borderDash: [4, 4],
+        pointBackgroundColor: '#4b5563',
+      }]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      plugins: { legend: { labels: { color: textColor, font: { family: 'Space Mono', size: 10 }, boxWidth: 12 } } },
+      scales: {
+        r: {
+          min: 0, max: 100,
+          grid: { color: gridColor },
+          ticks: { color: textColor, font: { family: 'Space Mono', size: 9 }, backdropColor: 'transparent' },
+          pointLabels: { color: textColor, font: { family: 'Space Mono', size: 10 } }
+        }
+      }
+    }
+  });
+}
+
+function initTimelineChart() {
+  if (chartsInit.tl) return;
+  chartsInit.tl = true;
+
+  const labels = ['T₀', 'T+3', 'T+6', 'T+9', 'T+12', 'T+15', 'T+18', 'T+21', 'T+24'];
+
+  new Chart(document.getElementById('trajectoryChart'), {
+    type: 'line',
+    data: {
+      labels,
+      datasets: [
+        {
+          label: 'Observed',
+          data: [26, 25, 23, 21, 20, null, null, null, null],
+          borderColor: '#00f5d4',
+          backgroundColor: 'rgba(0,245,212,0.1)',
+          fill: false,
+          tension: 0.4,
+          borderWidth: 2.5,
+          pointBackgroundColor: '#00f5d4',
+          pointRadius: [4,4,4,4,5,0,0,0,0],
+        },
+        {
+          label: 'Trajectory A (Slow)',
+          data: [null, null, null, null, 20, 19, 18, 17.5, 17],
+          borderColor: '#10b981',
+          backgroundColor: 'rgba(16,185,129,0.06)',
+          fill: false,
+          tension: 0.4,
+          borderWidth: 1.8,
+          borderDash: [6, 3],
+          pointRadius: 3,
+        },
+        {
+          label: 'Trajectory B (Moderate)',
+          data: [null, null, null, null, 20, 18, 16, 14.5, 13],
+          borderColor: '#f59e0b',
+          fill: false,
+          tension: 0.4,
+          borderWidth: 1.8,
+          borderDash: [6, 3],
+          pointRadius: 3,
+        },
+        {
+          label: 'Trajectory C (Accelerated)',
+          data: [null, null, null, null, 20, 17, 13.5, 11, 9],
+          borderColor: '#ef4444',
+          fill: false,
+          tension: 0.4,
+          borderWidth: 1.8,
+          borderDash: [6, 3],
+          pointRadius: 3,
+        },
+      ]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      plugins: {
+        legend: { labels: { color: '#4b5563', font: { family: 'Space Mono', size: 10 }, boxWidth: 12 } },
+        annotation: {}
+      },
+      scales: {
+        x: { grid: { color: 'rgba(31,41,55,0.8)' }, ticks: { color: '#4b5563', font: { family: 'Space Mono', size: 10 } } },
+        y: {
+          min: 5, max: 30,
+          grid: { color: 'rgba(31,41,55,0.8)' },
+          ticks: { color: '#4b5563', font: { family: 'Space Mono', size: 10 } },
+          title: { display: true, text: 'MMSE Score', color: '#4b5563', font: { family: 'Space Mono', size: 10 } }
+        }
+      }
+    }
+  });
+}
+
+// ===== TRAJECTORY SELECT =====
+function selectTrajectory(el, id) {
+  document.querySelectorAll('.trajectory-card').forEach(c => c.classList.remove('selected'));
+  el.classList.add('selected');
+}
+
+// ===== SIMULATION RUN =====
+function runSimulation() {
+  const overlay = document.getElementById('processingOverlay');
+  const steps = [
+    'Extracting cognitive biomarkers...',
+    'Analyzing speech transcripts...',
+    'Fitting temporal progression model...',
+    'Generating trajectory branches...',
+    'Applying neuro-symbolic rules...',
+    'Digital twin initialized.',
+  ];
+  let i = 0;
+  overlay.classList.add('show');
+  const sub = overlay.querySelector('.processing-sub');
+
+  const interval = setInterval(() => {
+    if (i < steps.length) { sub.textContent = steps[i++]; }
+    else {
+      clearInterval(interval);
+      overlay.classList.remove('show');
+      // Switch to cognitive page
+      document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+      document.querySelectorAll('.nav-tab').forEach(t => t.classList.remove('active'));
+      document.getElementById('page-cognitive').classList.add('active');
+      document.querySelectorAll('.nav-tab')[1].classList.add('active');
+      initCogCharts();
+    }
+  }, 500);
+}
+
+// ===== GEMMA =====
+const gemmaResponses = [
+  "The observed lexical diversity index of 0.41 TTR indicates a significant narrowing of the patient's active vocabulary during spontaneous speech. This is consistent with semantic network degradation in the anterior temporal lobe and perirhinal cortex — regions involved in concept representation and retrieval. In the MindLattice simulation, this biomarker contributes a weighted factor to the Language Stability Score trajectory.",
+  "Trajectory B is the most probable outcome because the concurrent activation of both Rule 001 and Rule 002 indicates compound pathway engagement. Single-domain decline patterns typically follow Trajectory A kinetics; multi-domain concurrent decline — as observed here with memory AND language biomarker deterioration — statistically correlates with moderate-to-accelerated progression in our simulation model.",
+  "For a family caregiver: The system shows that the patient is experiencing some changes in memory and word-finding. The speech patterns show they sometimes pause longer to find words, and occasionally repeat ideas. This is consistent with the early-to-moderate stage and the care team should focus on structured routines, minimizing cognitive load in communication, and monitoring for changes in daily function.",
+  "Of the five active rules, Rule 001 — the combination of semantic drift, pause frequency, and memory recall decline occurring together — has the highest predictive weight in our simulation ensemble. Research literature suggests that co-occurring speech and episodic memory signals are more predictive of conversion than either signal alone.",
+];
+let gemmaIdx = 0;
+
+function sendGemma() {
+  const input = document.getElementById('gemmaInput');
+  const val = input.value.trim();
+  if (!val) return;
+
+  const container = document.getElementById('gemmaMessages');
+
+  // User message
+  const userMsg = document.createElement('div');
+  userMsg.className = 'msg user';
+  userMsg.innerHTML = `<div class="msg-avatar user">DR</div><div class="msg-body"><div class="msg-name">Clinician</div><div class="msg-text">${val}</div></div>`;
+  container.appendChild(userMsg);
+
+  input.value = '';
+
+  // Gemma response
+  setTimeout(() => {
+    const resp = gemmaResponses[gemmaIdx % gemmaResponses.length];
+    gemmaIdx++;
+    const gMsg = document.createElement('div');
+    gMsg.className = 'msg';
+    gMsg.innerHTML = `<div class="msg-avatar gemma">G3</div><div class="msg-body"><div class="msg-name">Gemma 3 12B · Reasoning</div><div class="msg-text">${resp}</div></div>`;
+    container.appendChild(gMsg);
+    container.scrollTop = container.scrollHeight;
+  }, 800);
+
+  container.scrollTop = container.scrollHeight;
+}
+
+function injectPrompt(text) {
+  document.getElementById('gemmaInput').value = text;
+  sendGemma();
+}
+</script>
+</body>
+</html>
